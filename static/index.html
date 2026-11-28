@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI 신약 스크리닝 랩</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="app">
+
+  <!-- 헤더 -->
+  <header class="hdr">
+    <div class="logo">🧪 <span>AI 신약 스크리닝 랩</span></div>
+    <div class="sub">머신러닝 · 딥러닝으로 최적의 약물 후보를 찾는 과정을 실시간으로 지켜보세요</div>
+  </header>
+
+  <!-- STEP 0: 타깃 선택 -->
+  <section class="panel setup" id="setupPanel">
+    <h2 class="panel-title"><span class="step-num">1</span> 어떤 약을 만들까요?</h2>
+    <p class="panel-hint">개발하고 싶은 약의 종류를 하나 고르고 시작 버튼을 누르세요.</p>
+    <div class="target-grid" id="targetGrid"></div>
+    <button class="start-btn" id="startBtn" disabled>▶ 스크리닝 시작</button>
+  </section>
+
+  <!-- 진행 파이프라인 -->
+  <section class="panel pipeline hidden" id="pipelinePanel">
+    <h2 class="panel-title"><span class="step-num">2</span> 진행 과정
+      <span class="target-chip" id="targetChip"></span>
+    </h2>
+    <div class="stages" id="stages"></div>
+
+    <!-- 실시간 학습 곡선 -->
+    <div class="live-row">
+      <div class="live-card">
+        <div class="live-head">🧠 결합력 신경망 학습 (손실 ↓)</div>
+        <canvas id="bindLoss" width="440" height="150"></canvas>
+      </div>
+      <div class="live-card">
+        <div class="live-head">🛡️ 독성 분류기 학습 (손실 ↓)</div>
+        <canvas id="toxLoss" width="440" height="150"></canvas>
+      </div>
+    </div>
+
+    <!-- 실시간 도킹 -->
+    <div class="live-card wide">
+      <div class="live-head">⚛️ 도킹 시뮬레이션 — <span id="dockWho">대기 중</span>
+        <span class="live-sub">분자가 단백질 포켓에 맞는 자세를 찾는 중 (에너지 ↓ 일수록 안정)</span>
+      </div>
+      <canvas id="dockCanvas" width="900" height="170"></canvas>
+    </div>
+  </section>
+
+  <!-- 후보 라이브러리 -->
+  <section class="panel hidden" id="libPanel">
+    <h2 class="panel-title">💊 후보 물질 라이브러리 <span class="count" id="libCount"></span></h2>
+    <div class="mol-grid" id="molGrid"></div>
+  </section>
+
+  <!-- 최종 결과 -->
+  <section class="panel hidden" id="resultPanel">
+    <h2 class="panel-title"><span class="step-num">3</span> 최적 후보 물질 선정 결과</h2>
+    <div class="winner" id="winner"></div>
+    <h3 class="rank-title">전체 순위</h3>
+    <div class="rank-table" id="rankTable"></div>
+    <button class="start-btn ghost" id="againBtn">↺ 다른 약으로 다시 실행</button>
+  </section>
+
+  <footer class="foot">실제 numpy 모델(MLP·로지스틱 회귀·도킹 어닐링)이 브라우저 요청 시 런타임에 학습·계산합니다.</footer>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>
