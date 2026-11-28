@@ -9,64 +9,110 @@
 <body>
 <div class="app">
 
-  <!-- 헤더 -->
   <header class="hdr">
     <div class="logo">🧪 <span>AI 신약 스크리닝 랩</span></div>
-    <div class="sub">머신러닝 · 딥러닝으로 최적의 약물 후보를 찾는 과정을 실시간으로 지켜보세요</div>
+    <div class="sub">AlphaFold 구조예측 + 머신러닝/딥러닝 스크리닝을 실시간으로 — 실제 코드가 돌아가는 것까지 보여줍니다</div>
   </header>
 
-  <!-- STEP 0: 타깃 선택 -->
+  <!-- STEP 0: 타깃 선택 + 시작 (항상 상단 고정) -->
   <section class="panel setup" id="setupPanel">
     <h2 class="panel-title"><span class="step-num">1</span> 어떤 약을 만들까요?</h2>
-    <p class="panel-hint">개발하고 싶은 약의 종류를 하나 고르고 시작 버튼을 누르세요.</p>
+    <p class="panel-hint">개발하고 싶은 약의 종류를 하나 고르고 시작 버튼을 누르세요. (실제 표적 단백질과 실제 승인 의약품으로 스크리닝합니다)</p>
     <div class="target-grid" id="targetGrid"></div>
     <button class="start-btn" id="startBtn" disabled>▶ 스크리닝 시작</button>
   </section>
 
-  <!-- 진행 파이프라인 -->
-  <section class="panel pipeline hidden" id="pipelinePanel">
-    <h2 class="panel-title"><span class="step-num">2</span> 진행 과정
-      <span class="target-chip" id="targetChip"></span>
-    </h2>
-    <div class="stages" id="stages"></div>
+  <!-- 탭 바 -->
+  <nav class="tabbar hidden" id="tabbar">
+    <button class="tab active" data-tab="screen">🧪 스크리닝 파이프라인</button>
+    <button class="tab" data-tab="alpha">🧬 AlphaFold 구조예측 <span class="tab-badge" id="afBadge"></span></button>
+    <button class="tab" data-tab="code">💻 실행 코드 콘솔 <span class="tab-badge" id="codeBadge"></span></button>
+  </nav>
 
-    <!-- 실시간 학습 곡선 -->
-    <div class="live-row">
-      <div class="live-card">
-        <div class="live-head">🧠 결합력 신경망 학습 (손실 ↓)</div>
-        <canvas id="bindLoss" width="440" height="150"></canvas>
+  <!-- ===== 탭 1: 스크리닝 ===== -->
+  <div class="tabpane active" id="pane-screen">
+    <section class="panel hidden" id="pipelinePanel">
+      <h2 class="panel-title"><span class="step-num">2</span> 진행 과정
+        <span class="target-chip" id="targetChip"></span></h2>
+      <div class="stages" id="stages"></div>
+      <div class="live-row">
+        <div class="live-card">
+          <div class="live-head">🧠 결합력 신경망 학습 (손실 ↓)</div>
+          <canvas id="bindLoss" width="440" height="150"></canvas>
+        </div>
+        <div class="live-card">
+          <div class="live-head">🛡️ 독성 분류기 학습 (손실 ↓)</div>
+          <canvas id="toxLoss" width="440" height="150"></canvas>
+        </div>
       </div>
-      <div class="live-card">
-        <div class="live-head">🛡️ 독성 분류기 학습 (손실 ↓)</div>
-        <canvas id="toxLoss" width="440" height="150"></canvas>
+      <div class="live-card wide">
+        <div class="live-head">⚛️ 도킹 시뮬레이션 — <span id="dockWho">대기 중</span>
+          <span class="live-sub">분자가 단백질 포켓에 맞는 자세를 찾는 중 (에너지 ↓ 일수록 안정)</span></div>
+        <canvas id="dockCanvas" width="900" height="170"></canvas>
       </div>
-    </div>
+    </section>
 
-    <!-- 실시간 도킹 -->
-    <div class="live-card wide">
-      <div class="live-head">⚛️ 도킹 시뮬레이션 — <span id="dockWho">대기 중</span>
-        <span class="live-sub">분자가 단백질 포켓에 맞는 자세를 찾는 중 (에너지 ↓ 일수록 안정)</span>
+    <section class="panel hidden" id="libPanel">
+      <h2 class="panel-title">💊 실제 의약품 후보 라이브러리 <span class="count" id="libCount"></span></h2>
+      <div class="mol-grid" id="molGrid"></div>
+    </section>
+
+    <section class="panel hidden" id="resultPanel">
+      <h2 class="panel-title"><span class="step-num">3</span> 최적 후보 물질 선정 결과</h2>
+      <div class="winner" id="winner"></div>
+      <h3 class="rank-title">전체 순위</h3>
+      <div class="rank-table" id="rankTable"></div>
+      <button class="start-btn ghost" id="againBtn">↺ 다른 약으로 다시 실행</button>
+    </section>
+  </div>
+
+  <!-- ===== 탭 2: AlphaFold ===== -->
+  <div class="tabpane" id="pane-alpha">
+    <section class="panel" id="afPanel">
+      <h2 class="panel-title">🧬 AlphaFold 단백질 구조 예측</h2>
+      <p class="panel-hint">표적 단백질의 3D 구조를 예측합니다. 신약이 '어디에' 결합할지 알려면 먼저 단백질 모양을 알아야 합니다.</p>
+      <div class="af-empty" id="afEmpty">스크리닝을 시작하면 표적 단백질 구조 예측이 여기에 실시간으로 그려집니다.</div>
+      <div class="af-body hidden" id="afBody">
+        <div class="af-info" id="afInfo"></div>
+        <div class="af-main">
+          <div class="af-stage">
+            <canvas id="afCanvas" width="560" height="440"></canvas>
+            <div class="af-overlay" id="afOverlay"></div>
+          </div>
+          <div class="af-side">
+            <div class="af-meter">
+              <div class="af-meter-top"><span>평균 신뢰도 (pLDDT)</span><b id="afMean">–</b></div>
+              <div class="af-meter-bar"><i id="afMeanBar"></i></div>
+              <div class="af-recycle" id="afRecycle">refinement 대기 중…</div>
+            </div>
+            <div class="af-legend">
+              <div class="legend-title">잔기별 신뢰도 색상</div>
+              <div class="lg"><span class="sw" style="background:#0053D6"></span>매우 높음 (90+) <b id="bVeryhigh">–</b></div>
+              <div class="lg"><span class="sw" style="background:#65CBF3"></span>신뢰 (70–90) <b id="bConfident">–</b></div>
+              <div class="lg"><span class="sw" style="background:#FFDB13"></span>낮음 (50–70) <b id="bLow">–</b></div>
+              <div class="lg"><span class="sw" style="background:#FF7D45"></span>매우 낮음 (&lt;50) <b id="bVerylow">–</b></div>
+              <div class="lg pocket"><span class="sw" style="background:#ff4dd2"></span>예측 결합 포켓 <b id="bPocket">–</b></div>
+            </div>
+            <div class="af-note">💡 분홍색 포켓 잔기들이 모여있는 곳이 약물이 결합할 활성부위입니다. 이 좌표가 도킹 시뮬레이션에 사용됩니다.</div>
+          </div>
+        </div>
       </div>
-      <canvas id="dockCanvas" width="900" height="170"></canvas>
-    </div>
-  </section>
+    </section>
+  </div>
 
-  <!-- 후보 라이브러리 -->
-  <section class="panel hidden" id="libPanel">
-    <h2 class="panel-title">💊 후보 물질 라이브러리 <span class="count" id="libCount"></span></h2>
-    <div class="mol-grid" id="molGrid"></div>
-  </section>
+  <!-- ===== 탭 3: 코드 콘솔 ===== -->
+  <div class="tabpane" id="pane-code">
+    <section class="panel" id="codePanel">
+      <h2 class="panel-title">💻 실행 코드 콘솔 <span class="count">서버에서 실제로 돌아가는 코드와 출력</span></h2>
+      <p class="panel-hint">아래는 화면 연출이 아니라, 백엔드에서 numpy 모델이 실제로 실행되며 내보내는 코드와 <b>진짜 계산 결과 로그</b>입니다.</p>
+      <div class="nb-env" id="nbEnv"></div>
+      <div class="notebook" id="notebook">
+        <div class="nb-empty">스크리닝을 시작하면 각 단계가 Jupyter 셀처럼 순차 실행됩니다.</div>
+      </div>
+    </section>
+  </div>
 
-  <!-- 최종 결과 -->
-  <section class="panel hidden" id="resultPanel">
-    <h2 class="panel-title"><span class="step-num">3</span> 최적 후보 물질 선정 결과</h2>
-    <div class="winner" id="winner"></div>
-    <h3 class="rank-title">전체 순위</h3>
-    <div class="rank-table" id="rankTable"></div>
-    <button class="start-btn ghost" id="againBtn">↺ 다른 약으로 다시 실행</button>
-  </section>
-
-  <footer class="foot">실제 numpy 모델(MLP·로지스틱 회귀·도킹 어닐링)이 브라우저 요청 시 런타임에 학습·계산합니다.</footer>
+  <footer class="foot">실제 numpy 모델(AlphaFold 구조생성 · MLP · 로지스틱 회귀 · 도킹 어닐링)이 요청 시 런타임에 학습·계산하고, 결과를 SSE로 실시간 스트리밍합니다.</footer>
 </div>
 <script src="/static/app.js"></script>
 </body>
