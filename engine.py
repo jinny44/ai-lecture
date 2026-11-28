@@ -108,6 +108,7 @@ def _class_centroid(cls):
     return arr.mean(axis=0)
 
 
+# active_site: 알려진 활성부위/결합포켓 잔기(UniProt 번호). 실제 PDB 로드 시 이 번호로 포켓 표시.
 TARGETS = {
     "oncology": {
         "label": "항암제", "emoji": "🧬", "cls": "kinase",
@@ -116,14 +117,16 @@ TARGETS = {
         "uniprot": "P00533", "residues": 1210, "afdb": "AF-P00533-F1",
         "desc": "암세포 증식 신호를 보내는 효소(EGFR)를 차단하는 분자를 찾습니다.",
         "pocket": np.array([0.8, 0.6, 0.2, 0.4, 0.3, 0.5]),
+        "active_site": [718, 745, 790, 791, 793, 797, 855],  # ATP 포켓(K745, 게이트키퍼 T790, 힌지 M793, DFG D855)
     },
     "antiviral": {
         "label": "항바이러스제", "emoji": "🦠", "cls": "antiviral",
-        "protein": "SARS-CoV-2 메인 프로테아제 (Mpro/3CLpro)",
-        "protein_en": "SARS-CoV-2 Main protease",
-        "uniprot": "P0DTD1", "residues": 306, "afdb": "AF-P0DTD1-F1",
-        "desc": "바이러스가 자신을 복제할 때 쓰는 효소(프로테아제)를 막는 분자를 찾습니다.",
+        "protein": "인플루엔자 뉴라미니다제 (Neuraminidase N1)",
+        "protein_en": "Influenza A Neuraminidase",
+        "uniprot": "P03472", "residues": 453, "afdb": "AF-P03472-F1",
+        "desc": "바이러스가 숙주세포에서 퍼져나가는 데 쓰는 효소(뉴라미니다제)를 막는 분자를 찾습니다. (오셀타미비르의 표적)",
         "pocket": np.array([0.3, 0.7, 0.6, 0.5, 0.8, 0.2]),
+        "active_site": [118, 151, 152, 224, 276, 292, 371, 406],  # NA 촉매부위 아르기닌 삼중체 등
     },
     "antiinflam": {
         "label": "항염증제", "emoji": "🔥", "cls": "nsaid",
@@ -132,6 +135,7 @@ TARGETS = {
         "uniprot": "P35354", "residues": 604, "afdb": "AF-P35354-F1",
         "desc": "통증·부기를 일으키는 염증 효소(COX-2)를 선택적으로 억제하는 분자를 찾습니다.",
         "pocket": np.array([0.5, 0.4, 0.5, 0.7, 0.4, 0.6]),
+        "active_site": [120, 335, 355, 385, 513, 523, 530],  # R120, Y355, Y385, R513, V523(선택성), S530
     },
 }
 for k, t in TARGETS.items():
@@ -268,51 +272,175 @@ def _base_plddt(ss, n):
     return base
 
 
-def alphafold_predict(target, seed, n_draw=150):
+# --- 실제 AlphaFold-DB 에서 예측 구조(PDB) 다운로드 & 파싱 ---
+import os
+import json as _json
+import urllib.request
+
+AF_CACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pdb_cache")
+
+
+def _parse_pdb_ca(text):
+    """PDB 텍스트에서 Cα 원자만 추출 -> coords(N,3), plddt(N, B-factor), resnum(list)."""
+    coords, plddt, resnum = [], [], []
+    seen = set()
+    for line in text.splitlines():
+        if (line.startswith("ATOM") and len(line) >= 66
+                and line[12:16].strip() == "CA"):
+            alt = line[16]
+            if alt not in (" ", "A"):     # altLoc 중복 제거
+                continue
+            chain = line[21]
+            try:
+                rn = int(line[22:26])
+                x = float(line[30:38]); y = float(line[38:46]); z = float(line[46:54])
+                b = float(line[60:66])    # AlphaFold PDB 는 B-factor 칸에 pLDDT 저장
+            except ValueError:
+                continue
+            key = (chain, rn)
+            if key in seen:
+                continue
+            seen.add(key)
+            coords.append((x, y, z)); plddt.append(b); resnum.append(rn)
+    return np.array(coords, dtype=float), np.array(plddt, dtype=float), resnum
+
+
+def fetch_alphafold_pdb(uniprot, timeout=30, log=None):
     """
-    AlphaFold refinement 를 재귀(recycle)로 재현.
-    yield 이벤트: af_start / af_recycle(매 사이클 좌표+pLDDT) / af_done
+    AlphaFold-DB 에서 예측 구조 PDB 를 받아 텍스트로 반환. (uniprot, source, note)
+    1) 로컬 캐시   2) prediction API 의 pdbUrl   3) 직접 파일 URL 패턴
+    실패 시 예외 발생 -> 호출부에서 합성 구조로 폴백.
+    """
+    def say(m):
+        if log:
+            log(m)
+
+    os.makedirs(AF_CACHE, exist_ok=True)
+    cache = os.path.join(AF_CACHE, f"AF-{uniprot}-F1-model_v4.pdb")
+    if os.path.exists(cache) and os.path.getsize(cache) > 1000:
+        say(f"캐시 사용: {os.path.basename(cache)}")
+        with open(cache, "r") as f:
+            return f.read(), "cache"
+
+    hdr = {"User-Agent": "drug-screening-edu/1.0"}
+    pdb_url = f"https://alphafold.ebi.ac.uk/files/AF-{uniprot}-F1-model_v4.pdb"
+    # prediction API 로 정확한 pdbUrl 확인(버전/프래그먼트 대응)
+    try:
+        api = f"https://alphafold.ebi.ac.uk/api/prediction/{uniprot}"
+        say(f"GET {api}")
+        with urllib.request.urlopen(urllib.request.Request(api, headers=hdr),
+                                    timeout=timeout) as r:
+            meta = _json.loads(r.read().decode("utf-8", "replace"))
+        if meta and meta[0].get("pdbUrl"):
+            pdb_url = meta[0]["pdbUrl"]
+    except Exception as ex:
+        say(f"(API 생략: {ex.__class__.__name__}) 직접 파일 URL 사용")
+
+    say(f"GET {pdb_url}")
+    with urllib.request.urlopen(urllib.request.Request(pdb_url, headers=hdr),
+                                timeout=timeout) as r:
+        text = r.read().decode("utf-8", "replace")
+    with open(cache, "w") as f:
+        f.write(text)
+    say(f"200 OK · {len(text)//1024} KB 저장")
+    return text, "download"
+
+
+def _downsample(n_full, n_draw):
+    if n_full <= n_draw:
+        return np.arange(n_full)
+    return np.unique(np.linspace(0, n_full - 1, n_draw).round().astype(int))
+
+
+def alphafold_predict(target, seed, n_draw=420, log=None):
+    """
+    실제 AlphaFold-DB 예측 구조를 받아 렌더용 이벤트로 방출.
+    성공 시 real 좌표/실측 pLDDT 사용, 실패 시 합성 구조로 폴백(데모 끊김 방지).
+    yield: af_start / af_frame(표시용 조립 애니메이션) / af_done
     """
     r = np.random.default_rng(seed + 999)
-    n = min(n_draw, max(60, target["residues"] // 2))
-    coords, ss = _gen_backbone(n, seed)
-    base = _base_plddt(ss, n)
+    source = "download"
+    note = ""
+    coords = plddt = None
+    resnum = []
+    full_plddt = None
 
-    # 결합 포켓: 중심에 가장 가까운 잔기 주변 클러스터
-    d2c = np.linalg.norm(coords, axis=1)
-    c0 = int(np.argmin(d2c + r.normal(0, 0.05, n)))
-    pocket = [int(i) for i in range(n)
-              if np.linalg.norm(coords[i] - coords[c0]) < 0.45]
+    # 1) 실제 구조 시도
+    try:
+        text, src = fetch_alphafold_pdb(target["uniprot"], log=log)
+        c, p, rn = _parse_pdb_ca(text)
+        if len(c) < 10:
+            raise ValueError("Cα 원자 부족")
+        source = "alphafold-db" + ("(cache)" if src == "cache" else "")
+        full_plddt = p.copy()
+        # 활성부위(알려진 잔기 번호)로 포켓 선정
+        rn_arr = np.array(rn)
+        site = set(target.get("active_site", []))
+        pocket_full = [i for i, num in enumerate(rn) if num in site]
+        # 렌더용 다운샘플(포켓 잔기는 반드시 포함)
+        idx = set(_downsample(len(c), n_draw).tolist())
+        for i in pocket_full:
+            idx.add(i)
+        idx = np.array(sorted(idx))
+        coords = c[idx]; plddt = p[idx]
+        # 다운샘플 후 포켓 인덱스 재매핑
+        pos = {orig: k for k, orig in enumerate(idx.tolist())}
+        pocket = [pos[i] for i in pocket_full if i in pos]
+        resnum = [rn[i] for i in idx.tolist()]
+        if len(pocket) < 3:   # 번호 매칭 실패 시 중심부 K-최근접 휴리스틱
+            cc = coords - coords.mean(0)
+            c0 = int(np.argmin(np.linalg.norm(cc, axis=1)))
+            dd = np.linalg.norm(coords - coords[c0], axis=1)
+            pocket = [int(i) for i in np.argsort(dd)[:14]]
+            note = "포켓=중심부 휴리스틱(잔기번호 미매칭)"
+        n = len(coords)
+    except Exception as ex:
+        # 2) 폴백: 합성 구조
+        source = "offline-fallback"
+        note = f"AlphaFold-DB 접속 실패({ex.__class__.__name__}) → 오프라인 대체 구조"
+        if log:
+            log(note)
+        n = min(n_draw, max(80, target["residues"] // 2))
+        coords, ss = _gen_backbone(n, seed)
+        base = _base_plddt(ss, n)
+        plddt = np.clip(base + r.normal(0, 2, n), 20, 99)
+        full_plddt = plddt
+        c0 = int(np.argmin(np.linalg.norm(coords, axis=1) + r.normal(0, 0.05, n)))
+        dd = np.linalg.norm(coords - coords[c0], axis=1)
+        pocket = [int(i) for i in np.argsort(dd)[:14]]
+
+    # 좌표 정규화(중심 이동 + [-1,1] 스케일)
+    coords = coords - coords.mean(0)
+    coords = coords / (np.abs(coords).max() + 1e-6)
 
     yield {"type": "af_start", "protein": target["protein"],
            "protein_en": target["protein_en"], "uniprot": target["uniprot"],
-           "residues": target["residues"], "n_draw": n, "afdb": target["afdb"]}
+           "residues": target["residues"], "n_draw": n, "afdb": target["afdb"],
+           "source": source, "note": note}
 
-    RECYCLES = 8
-    cur = coords + r.normal(0, 0.25, coords.shape)   # 초기 잡음 섞인 구조
-    for cyc in range(RECYCLES):
-        mat = cyc / (RECYCLES - 1)                   # 성숙도 0→1
-        # 구조가 정답으로 수렴(잡음 축소)
-        cur = cur * (1 - 0.55) + coords * 0.55 + r.normal(0, 0.18 * (1 - mat), cur.shape)
-        plddt = np.clip(base * (0.55 + 0.45 * mat) + r.normal(0, 4 * (1 - mat), n), 20, 99)
-        mean_p = float(plddt.mean())
-        yield {"type": "af_recycle", "recycle": cyc, "total": RECYCLES,
-               "mean_plddt": round(mean_p, 1),
+    # 표시용 조립 애니메이션: 흩어진 점 -> 실제 구조로 수렴(연출, 데이터는 실측)
+    scatter = coords + r.normal(0, 0.9, coords.shape)
+    FRAMES = 8
+    mean_real = float(full_plddt.mean())
+    for f in range(FRAMES):
+        t = (f + 1) / FRAMES
+        cur = scatter * (1 - t) + coords * t
+        yield {"type": "af_frame", "frame": f, "total": FRAMES,
+               "mean_plddt": round(mean_real * (0.5 + 0.5 * t), 1),
                "coords": np.round(cur, 3).tolist(),
-               "plddt": np.round(plddt, 1).tolist(),
-               "ss": ss}
+               "plddt": np.round(plddt, 1).tolist()}
 
-    final_plddt = np.clip(base + r.normal(0, 1.5, n), 20, 99)
     bands = {
-        "veryhigh": int((final_plddt >= 90).sum()),
-        "confident": int(((final_plddt >= 70) & (final_plddt < 90)).sum()),
-        "low": int(((final_plddt >= 50) & (final_plddt < 70)).sum()),
-        "verylow": int((final_plddt < 50).sum()),
+        "veryhigh": int((full_plddt >= 90).sum()),
+        "confident": int(((full_plddt >= 70) & (full_plddt < 90)).sum()),
+        "low": int(((full_plddt >= 50) & (full_plddt < 70)).sum()),
+        "verylow": int((full_plddt < 50).sum()),
     }
-    yield {"type": "af_done", "mean_plddt": round(float(final_plddt.mean()), 1),
+    yield {"type": "af_done", "mean_plddt": round(mean_real, 1),
            "coords": np.round(coords, 3).tolist(),
-           "plddt": np.round(final_plddt, 1).tolist(), "ss": ss,
-           "pocket": pocket, "bands": bands}
+           "plddt": np.round(plddt, 1).tolist(),
+           "pocket": pocket, "bands": bands, "source": source, "note": note,
+           "n_full": int(len(full_plddt))}
 
 
 # ----------------------------------------------------------------------------
@@ -348,30 +476,37 @@ def run_pipeline(target_key, seed=None, pace=1.0):
              "features": {FEATURE_NAMES[i]: round(float(m["raw"][i]), 1) for i in range(7)}}
             for m in LIBRARY]}
 
-    # ========== STAGE 1: AlphaFold 단백질 구조 예측 ==========
-    yield {"type": "stage", "id": 1, "name": "AlphaFold 단백질 구조 예측",
-           "detail": f"{target['protein']} 의 3D 구조와 결합 포켓을 예측합니다"}
-    yield cell("af", "① AlphaFold 구조 예측",
-               "import numpy as np\n"
+    # ========== STAGE 1: AlphaFold-DB 실제 예측 구조 로드 ==========
+    yield {"type": "stage", "id": 1, "name": "AlphaFold 단백질 구조 로드",
+           "detail": f"{target['protein']} 의 실제 예측 구조를 AlphaFold-DB에서 받아옵니다"}
+    yield cell("af", "① AlphaFold-DB 구조 로드",
+               "import urllib.request\n"
                f"# 타깃: {target['protein']}  (UniProt {target['uniprot']})\n"
-               "coords, ss = gen_backbone(n_residues)   # Cα 백본 생성\n"
-               "for cycle in range(8):                  # recycling refinement\n"
-               "    coords = refine(coords)             # 구조 수렴\n"
-               "    pLDDT  = confidence(coords, ss)      # 잔기별 신뢰도")
-    yield log("af", f">>> UniProt {target['uniprot']} · 전체 {target['residues']} 잔기 로드")
+               f"url = 'https://alphafold.ebi.ac.uk/files/AF-{target['uniprot']}-F1-model_v4.pdb'\n"
+               "pdb = urllib.request.urlopen(url).read()   # 실제 예측 구조\n"
+               "coords, pLDDT = parse_pdb_CA(pdb)           # Cα 좌표 + 신뢰도(B-factor)\n"
+               "pocket = residues_in(coords, active_site)   # 활성부위 포켓")
+    yield log("af", f">>> UniProt {target['uniprot']} · AlphaFold-DB 조회")
+    af_buf = []
     af_done = None
-    for ev in alphafold_predict(target, seed):
-        if ev["type"] == "af_recycle":
-            yield log("af", f"recycle {ev['recycle']+1}/8  mean pLDDT = {ev['mean_plddt']}")
-            nap(0.18)
+    for ev in alphafold_predict(target, seed, log=af_buf.append):
+        while af_buf:
+            yield log("af", af_buf.pop(0))
+        if ev["type"] == "af_frame":
+            nap(0.14)
         elif ev["type"] == "af_done":
             af_done = ev
         yield ev
+    while af_buf:
+        yield log("af", af_buf.pop(0))
     if af_done:
+        src = af_done["source"]
+        tag = "실제 AlphaFold-DB 구조" if src.startswith("alphafold") else "오프라인 대체 구조"
+        yield log("af", f">>> parse_pdb_CA -> {af_done['n_full']} Cα 원자 · {tag}")
         yield log("af", f"[완료] 평균 pLDDT = {af_done['mean_plddt']}  "
                          f"(매우높음 {af_done['bands']['veryhigh']} · "
                          f"신뢰 {af_done['bands']['confident']} 잔기)")
-        yield log("af", f"[완료] 예측된 결합 포켓 잔기 {len(af_done['pocket'])}개 → 도킹에 사용")
+        yield log("af", f"[완료] 활성부위 포켓 잔기 {len(af_done['pocket'])}개 → 도킹에 사용")
     nap(0.3)
 
     # ========== STAGE 2: 학습 데이터 생성 ==========

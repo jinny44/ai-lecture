@@ -122,14 +122,20 @@ function buildMolecules(mols){
 // ========== AlphaFold 3D 렌더러 ==========
 const AF = {
   coords:null, plddt:null, pocket:new Set(), angle:0, raf:null, running:false,
+  srcTag(src){
+    return src && src.indexOf("alphafold")===0
+      ? '<span style="color:#4ade80">● 실제 AlphaFold-DB 구조</span>'
+      : '<span style="color:#ffd166">● 오프라인 대체 구조</span>';
+  },
   start(ev){
     $("#afEmpty").classList.add("hidden"); $("#afBody").classList.remove("hidden");
     $("#afInfo").innerHTML=`
       <div class="chip">🧬 <b>${ev.protein}</b></div>
       <div class="chip">UniProt <b>${ev.uniprot}</b></div>
       <div class="chip">전체 <b>${ev.residues}</b> 잔기</div>
-      <div class="chip">AlphaFold-DB <a href="https://alphafold.ebi.ac.uk/entry/${ev.uniprot}" target="_blank" rel="noopener">${ev.afdb} ↗</a></div>`;
-    $("#afOverlay").textContent="recycling refinement 진행 중…";
+      <div class="chip">AlphaFold-DB <a href="https://alphafold.ebi.ac.uk/entry/${ev.uniprot}" target="_blank" rel="noopener">${ev.afdb} ↗</a></div>
+      <div class="chip">${this.srcTag(ev.source)}</div>`;
+    $("#afOverlay").textContent="AlphaFold-DB 구조 로딩…";
     this.coords=null; this.pocket=new Set();
     if(!this.running){ this.running=true; this.loop(); }
   },
@@ -137,17 +143,18 @@ const AF = {
     this.coords=ev.coords; this.plddt=ev.plddt;
     $("#afMean").textContent=ev.mean_plddt;
     $("#afMeanBar").style.width=ev.mean_plddt+"%";
-    if(ev.recycle!==undefined) $("#afRecycle").textContent=`recycle ${ev.recycle+1} / ${ev.total} — 구조 수렴 중`;
+    if(ev.frame!==undefined) $("#afRecycle").textContent=`구조 정렬 중 ${ev.frame+1} / ${ev.total}`;
   },
   done(ev){
     this.coords=ev.coords; this.plddt=ev.plddt; this.pocket=new Set(ev.pocket);
     $("#afMean").textContent=ev.mean_plddt; $("#afMeanBar").style.width=ev.mean_plddt+"%";
-    $("#afRecycle").textContent="✓ 구조 예측 완료 — 결합 포켓 확정";
-    $("#afOverlay").textContent="예측 완료 · 드래그처럼 자동 회전";
+    const real=ev.source&&ev.source.indexOf("alphafold")===0;
+    $("#afRecycle").innerHTML=(real?"✓ 실제 예측 구조 로드 완료":"✓ 대체 구조 표시")+" — 활성부위 포켓 확정";
+    $("#afOverlay").textContent=`${ev.n_full} 잔기 · 자동 회전`;
     $("#bVeryhigh").textContent=ev.bands.veryhigh; $("#bConfident").textContent=ev.bands.confident;
     $("#bLow").textContent=ev.bands.low; $("#bVerylow").textContent=ev.bands.verylow;
     $("#bPocket").textContent=ev.pocket.length;
-    $("#afBadge").textContent="pLDDT "+ev.mean_plddt;
+    $("#afBadge").textContent=(real?"실측 ":"대체 ")+"pLDDT "+ev.mean_plddt;
   },
   color(p){ return p>=90?"#0053D6":p>=70?"#65CBF3":p>=50?"#FFDB13":"#FF7D45"; },
   loop(){
@@ -264,7 +271,7 @@ function handle(d){
     case "console": NB.newCell(d); break;
     case "log": NB.log(d); break;
     case "af_start": AF.start(d); break;
-    case "af_recycle": AF.update(d); break;
+    case "af_frame": AF.update(d); break;
     case "af_done": AF.done(d); break;
     case "train":
       if(d.model==="binding") bindChart.push(d.epoch,d.loss); else toxChart.push(d.epoch,d.loss);

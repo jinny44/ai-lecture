@@ -9,8 +9,9 @@
 
 화면은 **3개 탭**으로 구성됩니다:
 1. **🧪 스크리닝 파이프라인** — 단계별 진행 + 실시간 학습/도킹 곡선 + 후보 랭킹
-2. **🧬 AlphaFold 구조예측** — 표적 단백질의 3D 구조를 recycling refinement 로 예측(회전하는
-   3D 백본 + 잔기별 신뢰도 pLDDT 색상 + 결합 포켓). 실제 UniProt/AlphaFold-DB 등재번호 링크 포함.
+2. **🧬 AlphaFold 구조예측** — 표적 단백질의 3D 구조를 **AlphaFold-DB에서 실제로 다운로드**해
+   렌더링(회전하는 Cα 백본 + 잔기별 실측 신뢰도 pLDDT 색상 + 알려진 활성부위 포켓). 네트워크가
+   막혀 있으면 자동으로 오프라인 합성 구조로 폴백하며 UI에 "오프라인 대체"로 표시됩니다.
 3. **💻 실행 코드 콘솔** — 백엔드에서 실제로 돌아가는 코드와 **진짜 계산 결과 로그**를
    Jupyter 셀처럼 순차 표시. "실제 라이브러리가 돈다"를 직관적으로 증명.
 
@@ -72,8 +73,17 @@ python3 engine.py   # 전체 파이프라인을 콘솔에서 즉시 실행(지�
 
 - 후보 물질(Imatinib, Remdesivir, Celecoxib 등)과 서술자 값(MW/logP/TPSA 등), SMILES,
   표적 단백질의 UniProt/AlphaFold-DB 등재번호는 **실제 공개 데이터**입니다.
-- 다만 결합력(pIC50)·독성·도킹 에너지·AlphaFold 구조는 **교육용 경량 시뮬레이션의 예측값**이며,
-  실제 실험/임상 결과가 아닙니다. (AlphaFold 탭도 실제 AlphaFold 모델이 아니라 핵심 산출물을
-  재현한 교육용 구현입니다.)
+- **AlphaFold 탭의 단백질 구조·좌표·pLDDT 는 실측값**입니다 — AlphaFold-DB 공개 PDB
+  (`AF-{UniProt}-F1-model_v4.pdb`)를 서버가 런타임에 받아 Cα 좌표와 B-factor(pLDDT)를 파싱합니다.
+  받은 파일은 `pdb_cache/` 에 캐시됩니다. (실제 AlphaFold 모델을 직접 돌리는 것은 아니고, 이미
+  계산되어 공개된 예측 구조를 받아오는 방식입니다.)
+- 다만 결합력(pIC50)·독성·도킹 에너지는 **교육용 경량 시뮬레이션의 예측값**이며, 실제
+  실험/임상 결과가 아닙니다.
 - 더 사실적으로 쓰려면: `engine.py` 의 `_REAL` 리스트를 ChEMBL/PubChem 실측 활성값으로 바꾸거나,
-  AlphaFold 탭에서 AlphaFold-DB 공개 API/PDB 파일을 받아 실제 좌표로 렌더링하도록 확장할 수 있습니다.
+  도킹을 AutoDock Vina 등 실제 도킹 엔진으로 교체할 수 있습니다.
+
+### AlphaFold-DB 실측 구조 동작 조건
+- `engine.py` 가 `https://alphafold.ebi.ac.uk` 로 HTTPS 접속할 수 있어야 실측 구조가 뜹니다.
+  (워크스테이션/로컬 PC 는 보통 바로 됩니다. 네트워크가 제한된 샌드박스에서는 막혀서 자동 폴백.)
+- 타깃별 실제 등재번호: EGFR `P00533`, 인플루엔자 뉴라미니다제 `P03472`, COX-2 `P35354`.
+- 다른 단백질로 바꾸려면 `TARGETS` 의 `uniprot` 과 `active_site`(활성부위 잔기번호)만 바꾸면 됩니다.
