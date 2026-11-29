@@ -14,12 +14,38 @@
     <div class="sub">AlphaFold 구조예측 + 머신러닝/딥러닝 스크리닝을 실시간으로 — 실제 코드가 돌아가는 것까지 보여줍니다</div>
   </header>
 
-  <!-- STEP 0: 타깃 선택 + 시작 (항상 상단 고정) -->
-  <section class="panel setup" id="setupPanel">
+  <!-- STEP 0: 작업 선택 -->
+  <section class="panel mode-select" id="modePanel">
+    <h2 class="panel-title">무엇을 해볼까요?</h2>
+    <p class="panel-hint">신약 후보를 스크리닝하거나, 단백질 구조를 따로 살펴볼 수 있습니다.</p>
+    <div class="mode-grid">
+      <button class="mode-card" id="screenMode">
+        <span class="mode-icon">🧪</span><b>AI 신약 스크리닝</b>
+        <span>표적을 고르고 결합력·안전성·도킹을 분석합니다.</span>
+      </button>
+      <button class="mode-card" id="afMode">
+        <span class="mode-icon">🧬</span><b>AlphaFold 구조 보기</b>
+        <span>스크리닝 없이 단백질의 예측 구조와 pLDDT를 확인합니다.</span>
+      </button>
+    </div>
+  </section>
+
+  <!-- STEP 1A: 스크리닝 타깃 -->
+  <section class="panel setup hidden" id="setupPanel">
     <h2 class="panel-title"><span class="step-num">1</span> 어떤 약을 만들까요?</h2>
     <p class="panel-hint">개발하고 싶은 약의 종류를 하나 고르고 시작 버튼을 누르세요. (실제 표적 단백질과 실제 승인 의약품으로 스크리닝합니다)</p>
     <div class="target-grid" id="targetGrid"></div>
     <button class="start-btn" id="startBtn" disabled>▶ 스크리닝 시작</button>
+    <button class="start-btn ghost" id="backFromScreen">← 모드 선택으로</button>
+  </section>
+
+  <!-- STEP 1B: 구조 조회 타깃 -->
+  <section class="panel setup hidden" id="afSetupPanel">
+    <h2 class="panel-title"><span class="step-num">1</span> 어떤 단백질 구조를 볼까요?</h2>
+    <p class="panel-hint">구조를 확인할 표적 단백질을 고르세요. 신약 스크리닝 계산은 실행하지 않습니다.</p>
+    <div class="target-grid" id="afTargetGrid"></div>
+    <button class="start-btn" id="startAfBtn" disabled>🧬 AlphaFold 구조 불러오기</button>
+    <button class="start-btn ghost" id="backFromAf">← 모드 선택으로</button>
   </section>
 
   <!-- 탭 바 -->
@@ -71,7 +97,7 @@
     <section class="panel" id="afPanel">
       <h2 class="panel-title">🧬 AlphaFold 단백질 구조 (DB 예측 구조)</h2>
       <p class="panel-hint">표적 단백질의 3D 구조를 <b>AlphaFold-DB에서 실제로 받아와</b> 렌더링합니다. 좌표와 잔기별 신뢰도(pLDDT)는 AlphaFold 예측값입니다. 신약이 '어디에' 결합할지 알려면 먼저 단백질 모양을 알아야 합니다. <span style="color:#8b97c4">(네트워크가 막혀 있거나 등록된 모델이 없으면 오프라인 대체 구조로 전환됩니다.)</span></p>
-      <div class="af-empty" id="afEmpty">스크리닝을 시작하면 AlphaFold-DB 구조가 여기에 실시간으로 그려집니다.</div>
+      <div class="af-empty" id="afEmpty">구조 보기를 시작하면 AlphaFold-DB 구조가 여기에 표시됩니다.</div>
       <div class="af-body hidden" id="afBody">
         <div class="af-info" id="afInfo"></div>
         <div class="af-main">
@@ -97,6 +123,7 @@
           </div>
         </div>
       </div>
+      <button class="start-btn ghost" id="afAgainBtn">↺ 처음으로</button>
     </section>
   </div>
 
@@ -107,7 +134,7 @@
       <p class="panel-hint">아래는 화면 연출이 아니라, 백엔드에서 numpy 모델이 실제로 실행되며 내보내는 코드와 <b>진짜 계산 결과 로그</b>입니다.</p>
       <div class="nb-env" id="nbEnv"></div>
       <div class="notebook" id="notebook">
-        <div class="nb-empty">스크리닝을 시작하면 각 단계가 Jupyter 셀처럼 순차 실행됩니다.</div>
+        <div class="nb-empty">작업을 시작하면 각 단계가 Jupyter 셀처럼 순차 실행됩니다.</div>
       </div>
     </section>
   </div>

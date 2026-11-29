@@ -704,6 +704,18 @@ def run_pipeline(target_key, seed=None, pace=1.0):
            "weights": {"결합력": 0.40, "안전성": 0.25, "도킹적합": 0.25, "약물성": 0.10}}
 
 
+def run_alphafold(target_key, seed=None):
+    """구조 탭만 실행하고 AlphaFold 결과 및 구조 로그에서 멈춘다."""
+    for ev in run_pipeline(target_key, seed=seed, pace=0):
+        if ev["type"] == "stage":
+            if ev["id"] > 1:
+                return
+            continue
+        if ev["type"] == "candidates":
+            continue
+        yield ev
+
+
 if __name__ == "__main__":
     for tk in TARGETS:
         evs = list(run_pipeline(tk, seed=1, pace=0))

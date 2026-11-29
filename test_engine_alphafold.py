@@ -19,6 +19,20 @@ class _Response(io.BytesIO):
 
 
 class FetchAlphaFoldPdbTests(unittest.TestCase):
+    def test_standalone_structure_generator_stops_before_screening(self):
+        events = [
+            {"type": "candidates"}, {"type": "stage", "id": 1},
+            {"type": "console"}, {"type": "af_start"},
+            {"type": "af_done"}, {"type": "log"},
+            {"type": "stage", "id": 2}, {"type": "train"},
+        ]
+        with patch.object(engine, "run_pipeline", return_value=iter(events)) as pipeline:
+            result = list(engine.run_alphafold("oncology", seed=3))
+
+        self.assertEqual([event["type"] for event in result],
+                         ["console", "af_start", "af_done", "log"])
+        pipeline.assert_called_once_with("oncology", seed=3, pace=0)
+
     def test_uses_api_pdb_url_and_caches_under_its_versioned_name(self):
         pdb_url = "https://alphafold.ebi.ac.uk/files/AF-P00533-F1-model_v6.pdb"
         pdb_text = "HEADER\n" + ("ATOM      1  CA  ALA A   1       1.000   2.000   3.000  1.00 90.00           C\n" * 20)

@@ -60,9 +60,11 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     @staticmethod
-    def _run_job(job_id, target):
+    def _run_job(job_id, target, mode):
         try:
-            for ev in engine.run_pipeline(target):
+            events = (engine.run_alphafold(target) if mode == "alphafold"
+                      else engine.run_pipeline(target))
+            for ev in events:
                 with JOBS_LOCK:
                     job = JOBS.get(job_id)
                     if job is None:
@@ -86,11 +88,15 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("invalid body size")
             payload = json.loads(self.rfile.read(length))
             target = payload.get("target", "oncology")
+            mode = payload.get("mode", "screen")
         except (ValueError, json.JSONDecodeError, AttributeError):
             self._send_json(400, {"error": "invalid request"})
             return
         if not isinstance(target, str) or target not in engine.TARGETS:
             self._send_json(400, {"error": "unknown target"})
+            return
+        if mode not in ("screen", "alphafold"):
+            self._send_json(400, {"error": "unknown mode"})
             return
 
         job_id = uuid.uuid4().hex
@@ -99,7 +105,7 @@ class Handler(BaseHTTPRequestHandler):
             for old_id in [key for key, job in JOBS.items() if job["done"]]:
                 del JOBS[old_id]
             JOBS[job_id] = {"events": [], "done": False, "error": None}
-        threading.Thread(target=self._run_job, args=(job_id, target), daemon=True).start()
+        threading.Thread(target=self._run_job, args=(job_id, target, mode), daemon=True).start()
         self._send_json(202, {"job_id": job_id})
 
     def _serve_events(self, query):

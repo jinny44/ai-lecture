@@ -47,7 +47,7 @@ pip install -r requirements.txt   # numpy
 python3 server.py                 # http://localhost:8000
 ```
 
-브라우저에서 `http://localhost:8000` 접속 → 약 종류 선택 → **▶ 스크리닝 시작**.
+브라우저에서 `http://localhost:8000` 접속 → **AI 신약 스크리닝** 또는 **AlphaFold 구조 보기**를 선택합니다. AlphaFold 구조 보기는 스크리닝 계산 없이 구조만 불러옵니다.
 
 포트를 바꾸려면: `PORT=9000 python3 server.py`
 
@@ -63,7 +63,7 @@ python3 server.py                 # http://localhost:8000
 engine.py          # 엔진: 실제 의약품 라이브러리 + AlphaFold 구조생성 + MLP/로지스틱/도킹 + 파이프라인
 server.py          # 순수 stdlib HTTP 서버 + 폴링 기반 실시간 진행 이벤트
 static/
-  index.html       # 3탭 UI 레이아웃 (스크리닝 / AlphaFold / 코드 콘솔)
+  index.html       # 작업 선택 화면과 3탭 UI (스크리닝 / AlphaFold / 코드 콘솔)
   style.css        # 스타일
   app.js           # 진행 이벤트 폴링 + 라이브 차트 + AlphaFold 3D 렌더 + 노트북 콘솔
 requirements.txt   # numpy

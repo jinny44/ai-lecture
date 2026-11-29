@@ -28,6 +28,16 @@ body{
 .panel-hint{color:var(--mut); margin:4px 0 16px; font-size:14px}
 .hidden{display:none !important}
 
+/* 첫 화면의 작업 모드 선택 */
+.mode-grid{display:grid; grid-template-columns:repeat(2,1fr); gap:14px}
+.mode-card{display:flex; flex-direction:column; align-items:flex-start; gap:8px; min-height:168px;
+  padding:22px; border:1.5px solid var(--line); border-radius:14px; color:var(--ink);
+  background:var(--panel2); text-align:left; font:inherit; cursor:pointer; transition:.18s}
+.mode-card:hover{transform:translateY(-3px); border-color:var(--acc2); background:#1a2a52}
+.mode-card b{font-size:18px}
+.mode-card span:last-child{color:var(--mut); font-size:13px}
+.mode-icon{font-size:30px}
+
 /* 타깃 선택 */
 .target-grid{display:grid; grid-template-columns:repeat(3,1fr); gap:14px}
 .target-card{background:var(--panel2); border:2px solid var(--line); border-radius:14px;
@@ -192,6 +202,7 @@ canvas{width:100%; height:auto; display:block; border-radius:8px}
 .foot{text-align:center; color:var(--mut); font-size:12px; margin-top:26px}
 
 @media(max-width:760px){
+  .mode-grid{grid-template-columns:1fr}
   .target-grid{grid-template-columns:1fr}
   .live-row{grid-template-columns:1fr}
   .mol-grid{grid-template-columns:repeat(2,1fr)}

@@ -7,13 +7,13 @@ const TARGETS = [
   { key:"antiinflam", emo:"🔥", label:"항염증제",     protein:"COX-2 효소",          uniprot:"P35354", desc:"염증 유발 효소를 선택 억제" },
 ];
 
-let selected = null, pollTimer = null, jobId = null, eventCursor = 0, pollGeneration = 0;
+let selected = null, selectedAf = null, pollTimer = null, jobId = null, eventCursor = 0, pollGeneration = 0;
 const $ = s => document.querySelector(s);
 const molCards = {};
 
 // ---------- 타깃 카드 ----------
-function buildTargets(){
-  const grid = $("#targetGrid"); grid.innerHTML = "";
+function populateTargets(gridId, onSelect){
+  const grid = $("#"+gridId); grid.innerHTML = "";
   TARGETS.forEach(t=>{
     const el = document.createElement("div");
     el.className = "target-card";
@@ -22,22 +22,26 @@ function buildTargets(){
       <div class="tp">🎯 ${t.protein}<br><span style="color:#5a6ba0">UniProt ${t.uniprot}</span></div>
       <div class="td">${t.desc}</div>`;
     el.onclick = ()=>{
-      document.querySelectorAll(".target-card").forEach(c=>c.classList.remove("sel"));
-      el.classList.add("sel"); selected = t.key; $("#startBtn").disabled = false;
+      grid.querySelectorAll(".target-card").forEach(c=>c.classList.remove("sel"));
+      el.classList.add("sel"); onSelect(t.key);
     };
     grid.appendChild(el);
   });
+}
+function buildTargets(){
+  populateTargets("targetGrid",key=>{selected=key; $("#startBtn").disabled=false;});
+  populateTargets("afTargetGrid",key=>{selectedAf=key; $("#startAfBtn").disabled=false;});
+}
+
+function activateTab(name){
+  document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b.dataset.tab===name));
+  document.querySelectorAll(".tabpane").forEach(p=>p.classList.toggle("active",p.id==="pane-"+name));
 }
 
 // ---------- 탭 ----------
 function setupTabs(){
   document.querySelectorAll(".tab").forEach(btn=>{
-    btn.onclick = ()=>{
-      document.querySelectorAll(".tab").forEach(b=>b.classList.remove("active"));
-      document.querySelectorAll(".tabpane").forEach(p=>p.classList.remove("active"));
-      btn.classList.add("active");
-      $("#pane-"+btn.dataset.tab).classList.add("active");
-    };
+    btn.onclick = ()=>activateTab(btn.dataset.tab);
   });
 }
 
@@ -201,7 +205,7 @@ const AF = {
 // ========== 노트북 콘솔 ==========
 const NB = {
   cells:{}, order:[],
-  env(){ $("#nbEnv").innerHTML=`<b>$</b> python3 server.py &nbsp;·&nbsp; Python 3.13 · numpy 2.5 &nbsp;·&nbsp; backend streaming <b>live</b>`; },
+  env(){ $("#nbEnv").innerHTML=`<b>$</b> python3 server.py &nbsp;·&nbsp; Python 3.13 · numpy 2.5 &nbsp;·&nbsp; backend polling <b>live</b>`; },
   clear(){ this.cells={}; this.order=[]; $("#notebook").innerHTML=""; $("#codeBadge").textContent=""; },
   newCell(ev){
     // 이전 셀 완료 처리
@@ -245,10 +249,14 @@ const NB = {
 
 // ---------- 메인 실행 ----------
 function run(){
+  $("#modePanel").classList.add("hidden");
   $("#setupPanel").classList.add("hidden");
+  $("#afSetupPanel").classList.add("hidden");
+  document.querySelector('.tab[data-tab="screen"]').classList.remove("hidden");
   $("#tabbar").classList.remove("hidden");
   ["pipelinePanel","libPanel"].forEach(id=>$("#"+id).classList.remove("hidden"));
   $("#resultPanel").classList.add("hidden");
+  activateTab("screen");
   buildStages();
   const t=TARGETS.find(x=>x.key===selected);
   $("#targetChip").textContent=`${t.emo} ${t.label}`;
@@ -259,14 +267,32 @@ function run(){
   bindChart.reset(); toxChart.reset(); dockChart.reset();
   AF.reset(); NB.clear(); NB.env();
 
+  beginJob(selected,"screen");
+}
+
+function runAlphafold(){
+  if(!selectedAf)return;
+  $("#modePanel").classList.add("hidden");
+  $("#setupPanel").classList.add("hidden");
+  $("#afSetupPanel").classList.add("hidden");
+  ["pipelinePanel","libPanel","resultPanel"].forEach(id=>$("#"+id).classList.add("hidden"));
+  document.querySelector('.tab[data-tab="screen"]').classList.add("hidden");
+  $("#tabbar").classList.remove("hidden");
+  $("#afEmpty").classList.remove("hidden"); $("#afBody").classList.add("hidden");
+  AF.reset(); NB.clear(); NB.env(); activateTab("alpha");
+  beginJob(selectedAf,"alphafold");
+}
+
+function beginJob(target,mode){
   if(pollTimer) clearTimeout(pollTimer);
   jobId=null; eventCursor=0;
   const generation=++pollGeneration;
+  const action=mode==="alphafold"?"AlphaFold 구조 조회":"스크리닝";
   fetch("/api/run",{method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({target:selected})})
+    body:JSON.stringify({target,mode})})
     .then(r=>{if(!r.ok)throw new Error(`HTTP ${r.status}`);return r.json();})
     .then(d=>{if(generation!==pollGeneration)return;jobId=d.job_id; pollEvents(generation);})
-    .catch(e=>{if(generation===pollGeneration)alert("스크리닝을 시작하지 못했습니다: "+e.message);});
+    .catch(e=>{if(generation===pollGeneration)alert(action+"을 시작하지 못했습니다: "+e.message);});
 }
 
 async function pollEvents(generation){
@@ -353,18 +379,28 @@ function reset(){
   if(pollTimer) clearTimeout(pollTimer);
   pollTimer=null; jobId=null;
   $("#tabbar").classList.add("hidden");
+  $("#modePanel").classList.remove("hidden");
+  $("#setupPanel").classList.add("hidden");
+  $("#afSetupPanel").classList.add("hidden");
+  document.querySelector('.tab[data-tab="screen"]').classList.remove("hidden");
   ["pipelinePanel","libPanel","resultPanel"].forEach(id=>$("#"+id).classList.add("hidden"));
   $("#afEmpty").classList.remove("hidden"); $("#afBody").classList.add("hidden");
-  $("#notebook").innerHTML='<div class="nb-empty">스크리닝을 시작하면 각 단계가 Jupyter 셀처럼 순차 실행됩니다.</div>';
+  AF.reset(); NB.clear();
+  $("#notebook").innerHTML='<div class="nb-empty">작업을 시작하면 각 단계가 Jupyter 셀처럼 순차 실행됩니다.</div>';
+  selected=null; selectedAf=null;
+  $("#startBtn").disabled=true; $("#startAfBtn").disabled=true;
+  document.querySelectorAll(".target-card").forEach(c=>c.classList.remove("sel"));
   // 첫 탭으로
-  document.querySelectorAll(".tab").forEach(b=>b.classList.remove("active"));
-  document.querySelectorAll(".tabpane").forEach(p=>p.classList.remove("active"));
-  document.querySelector('.tab[data-tab="screen"]').classList.add("active");
-  $("#pane-screen").classList.add("active");
-  $("#setupPanel").classList.remove("hidden");
-  $("#setupPanel").scrollIntoView({behavior:"smooth"});
+  activateTab("screen");
+  $("#modePanel").scrollIntoView({behavior:"smooth"});
 }
 
 buildTargets(); setupTabs();
+$("#screenMode").onclick=()=>{$("#modePanel").classList.add("hidden"); $("#setupPanel").classList.remove("hidden");};
+$("#afMode").onclick=()=>{$("#modePanel").classList.add("hidden"); $("#afSetupPanel").classList.remove("hidden");};
 $("#startBtn").onclick=run;
+$("#startAfBtn").onclick=runAlphafold;
+$("#backFromScreen").onclick=reset;
+$("#backFromAf").onclick=reset;
+$("#afAgainBtn").onclick=reset;
 $("#againBtn").onclick=reset;
