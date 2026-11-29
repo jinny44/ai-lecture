@@ -1,4 +1,4 @@
-// app.js — UI 제어 + SSE 소비 + AlphaFold 3D 렌더 + 라이브 노트북 콘솔
+// app.js — UI 제어 + 진행 이벤트 폴링 + AlphaFold 3D 렌더 + 라이브 노트북 콘솔
 "use strict";
 
 const TARGETS = [
@@ -7,7 +7,7 @@ const TARGETS = [
   { key:"antiinflam", emo:"🔥", label:"항염증제",     protein:"COX-2 효소",          uniprot:"P35354", desc:"염증 유발 효소를 선택 억제" },
 ];
 
-let selected = null, es = null;
+let selected = null, pollTimer = null, jobId = null, eventCursor = 0, pollGeneration = 0;
 const $ = s => document.querySelector(s);
 const molCards = {};
 
@@ -259,11 +259,30 @@ function run(){
   bindChart.reset(); toxChart.reset(); dockChart.reset();
   AF.reset(); NB.clear(); NB.env();
 
-  if(es) es.close();
-  es=new EventSource(`/api/run?target=${selected}`);
-  es.onmessage=e=>handle(JSON.parse(e.data));
-  es.addEventListener("done",()=>{ NB.finishAll(); es.close(); });
-  es.onerror=()=>{};
+  if(pollTimer) clearTimeout(pollTimer);
+  jobId=null; eventCursor=0;
+  const generation=++pollGeneration;
+  fetch("/api/run",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({target:selected})})
+    .then(r=>{if(!r.ok)throw new Error(`HTTP ${r.status}`);return r.json();})
+    .then(d=>{if(generation!==pollGeneration)return;jobId=d.job_id; pollEvents(generation);})
+    .catch(e=>{if(generation===pollGeneration)alert("스크리닝을 시작하지 못했습니다: "+e.message);});
+}
+
+async function pollEvents(generation){
+  if(generation!==pollGeneration||!jobId)return;
+  try{
+    const r=await fetch(`/api/events?id=${encodeURIComponent(jobId)}&after=${eventCursor}`,{cache:"no-store"});
+    if(!r.ok)throw new Error(`HTTP ${r.status}`);
+    const d=await r.json();
+    d.events.forEach(handle);
+    eventCursor=d.next;
+    if(d.error)throw new Error(d.error);
+    if(d.done){NB.finishAll();jobId=null;return;}
+    pollTimer=setTimeout(()=>pollEvents(generation),250);
+  }catch(e){
+    if(generation===pollGeneration){jobId=null;alert("스크리닝 중 오류가 발생했습니다: "+e.message);}
+  }
 }
 
 function handle(d){
@@ -330,7 +349,9 @@ function showFinal(d){
 
 // ---------- 다시 ----------
 function reset(){
-  if(es) es.close();
+  pollGeneration++;
+  if(pollTimer) clearTimeout(pollTimer);
+  pollTimer=null; jobId=null;
   $("#tabbar").classList.add("hidden");
   ["pipelinePanel","libPanel","resultPanel"].forEach(id=>$("#"+id).classList.add("hidden"));
   $("#afEmpty").classList.remove("hidden"); $("#afBody").classList.add("hidden");

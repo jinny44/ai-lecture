@@ -5,7 +5,7 @@
 
 **화면 데모용 가짜 UI가 아닙니다.** 사용자가 약 종류를 고르고 ▶시작을 누르면,
 서버에서 **실제 numpy 모델들이 런타임에 학습·계산**하고 그 중간 과정이 실시간으로
-브라우저에 스트리밍(Server-Sent Events)되어 선이 움직이고 후보가 하나씩 평가됩니다.
+브라우저에 폴링 기반으로 순차 전달되어 선이 움직이고 후보가 하나씩 평가됩니다.
 
 화면은 **3개 탭**으로 구성됩니다:
 1. **🧪 스크리닝 파이프라인** — 단계별 진행 + 실시간 학습/도킹 곡선 + 후보 랭킹
@@ -61,11 +61,11 @@ python3 server.py                 # http://localhost:8000
 
 ```
 engine.py          # 엔진: 실제 의약품 라이브러리 + AlphaFold 구조생성 + MLP/로지스틱/도킹 + 파이프라인
-server.py          # 순수 stdlib HTTP 서버 + SSE 실시간 스트리밍
+server.py          # 순수 stdlib HTTP 서버 + 폴링 기반 실시간 진행 이벤트
 static/
   index.html       # 3탭 UI 레이아웃 (스크리닝 / AlphaFold / 코드 콘솔)
   style.css        # 스타일
-  app.js           # EventSource 소비 + 라이브 차트 + AlphaFold 3D 렌더 + 노트북 콘솔
+  app.js           # 진행 이벤트 폴링 + 라이브 차트 + AlphaFold 3D 렌더 + 노트북 콘솔
 requirements.txt   # numpy
 ```
 
