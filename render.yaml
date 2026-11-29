@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: ai-lecture-screening
+    runtime: python
+    plan: free
+    region: singapore
+    branch: ccr-9a9ebc42-qthcus
+    buildCommand: pip install -r requirements.txt
+    startCommand: python server.py
+    healthCheckPath: /

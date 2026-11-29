@@ -51,6 +51,12 @@ python3 server.py                 # http://localhost:8000
 
 포트를 바꾸려면: `PORT=9000 python3 server.py`
 
+### 무료 배포 (Render)
+
+저장소 루트의 `render.yaml`을 Render Blueprint로 배포하면 도메인 없이 무료 `onrender.com` 주소를 받을 수 있습니다. Render 대시보드에서 저장소와 `ccr-9a9ebc42-qthcus` 브랜치를 선택해 Blueprint를 적용하세요.
+
+무료 인스턴스는 15분 동안 요청이 없으면 잠들고, 다음 접속 때 다시 시작되는 데 약 1분이 걸릴 수 있습니다. 로컬 `pdb_cache/`도 영구 저장되지 않아 재시작 후에는 다시 다운로드합니다.
+
 ## 파일 구조
 
 ```
