@@ -133,7 +133,9 @@ const AF = {
       <div class="chip">🧬 <b>${ev.protein}</b></div>
       <div class="chip">UniProt <b>${ev.uniprot}</b></div>
       <div class="chip">전체 <b>${ev.residues}</b> 잔기</div>
-      <div class="chip">AlphaFold-DB <a href="https://alphafold.ebi.ac.uk/entry/${ev.uniprot}" target="_blank" rel="noopener">${ev.afdb} ↗</a></div>
+      <div class="chip">AlphaFold-DB ${ev.afdb
+        ? `<a href="https://alphafold.ebi.ac.uk/entry/${ev.afdb}" target="_blank" rel="noopener">${ev.afdb} ↗</a>`
+        : "<b>등록 항목 없음</b>"}</div>
       <div class="chip">${this.srcTag(ev.source)}</div>`;
     $("#afOverlay").textContent="AlphaFold-DB 구조 로딩…";
     this.coords=null; this.pocket=new Set();
@@ -154,7 +156,7 @@ const AF = {
     $("#bVeryhigh").textContent=ev.bands.veryhigh; $("#bConfident").textContent=ev.bands.confident;
     $("#bLow").textContent=ev.bands.low; $("#bVerylow").textContent=ev.bands.verylow;
     $("#bPocket").textContent=ev.pocket.length;
-    $("#afBadge").textContent=(real?"실측 ":"대체 ")+"pLDDT "+ev.mean_plddt;
+    $("#afBadge").textContent=(real?"AFDB ":"대체 ")+"pLDDT "+ev.mean_plddt;
   },
   color(p){ return p>=90?"#0053D6":p>=70?"#65CBF3":p>=50?"#FFDB13":"#FF7D45"; },
   loop(){

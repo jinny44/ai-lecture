@@ -123,10 +123,10 @@ TARGETS = {
         "label": "항바이러스제", "emoji": "🦠", "cls": "antiviral",
         "protein": "인플루엔자 뉴라미니다제 (Neuraminidase N1)",
         "protein_en": "Influenza A Neuraminidase",
-        "uniprot": "P03472", "residues": 453, "afdb": "AF-P03472-F1",
+        "uniprot": "P03472", "residues": 470, "afdb": None,
         "desc": "바이러스가 숙주세포에서 퍼져나가는 데 쓰는 효소(뉴라미니다제)를 막는 분자를 찾습니다. (오셀타미비르의 표적)",
         "pocket": np.array([0.3, 0.7, 0.6, 0.5, 0.8, 0.2]),
-        "active_site": [118, 151, 152, 224, 276, 292, 371, 406],  # NA 촉매부위 아르기닌 삼중체 등
+        "active_site": [119, 152, 153, 278, 279, 294],  # UniProt P03472 기능 주석의 결합/촉매 잔기
     },
     "antiinflam": {
         "label": "항염증제", "emoji": "🔥", "cls": "nsaid",
@@ -276,6 +276,7 @@ def _base_plddt(ss, n):
 import os
 import json as _json
 import urllib.request
+import urllib.error
 
 AF_CACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pdb_cache")
 
@@ -308,7 +309,7 @@ def _parse_pdb_ca(text):
 def fetch_alphafold_pdb(uniprot, timeout=30, log=None):
     """
     AlphaFold-DB 에서 예측 구조 PDB 를 받아 텍스트로 반환. (uniprot, source, note)
-    1) 로컬 캐시   2) prediction API 의 pdbUrl   3) 직접 파일 URL 패턴
+    1) prediction API 의 pdbUrl   2) 해당 버전 로컬 캐시   3) 구형 v4 URL
     실패 시 예외 발생 -> 호출부에서 합성 구조로 폴백.
     """
     def say(m):
@@ -316,30 +317,63 @@ def fetch_alphafold_pdb(uniprot, timeout=30, log=None):
             log(m)
 
     os.makedirs(AF_CACHE, exist_ok=True)
-    cache = os.path.join(AF_CACHE, f"AF-{uniprot}-F1-model_v4.pdb")
-    if os.path.exists(cache) and os.path.getsize(cache) > 1000:
-        say(f"캐시 사용: {os.path.basename(cache)}")
-        with open(cache, "r") as f:
-            return f.read(), "cache"
-
     hdr = {"User-Agent": "drug-screening-edu/1.0"}
-    pdb_url = f"https://alphafold.ebi.ac.uk/files/AF-{uniprot}-F1-model_v4.pdb"
-    # prediction API 로 정확한 pdbUrl 확인(버전/프래그먼트 대응)
+    pdb_url = None
+
+    # API가 현재 버전과 모델 파일 URL을 제공하므로 파일명을 직접 조합하지 않는다.
     try:
         api = f"https://alphafold.ebi.ac.uk/api/prediction/{uniprot}"
         say(f"GET {api}")
         with urllib.request.urlopen(urllib.request.Request(api, headers=hdr),
                                     timeout=timeout) as r:
             meta = _json.loads(r.read().decode("utf-8", "replace"))
-        if meta and meta[0].get("pdbUrl"):
-            pdb_url = meta[0]["pdbUrl"]
+        if isinstance(meta, dict):
+            meta = [meta]
+        record = next((item for item in meta
+                       if item.get("uniprotAccession", uniprot) == uniprot
+                       and item.get("pdbUrl")), None)
+        if record is None:
+            raise ValueError("prediction API 에서 canonical PDB 항목을 찾지 못함")
+        pdb_url = record["pdbUrl"]
     except Exception as ex:
-        say(f"(API 생략: {ex.__class__.__name__}) 직접 파일 URL 사용")
+        reason = f"HTTP {ex.code}" if isinstance(ex, urllib.error.HTTPError) else ex.__class__.__name__
+        say(f"(API 사용 불가: {reason})")
+
+    # API URL의 정확한 파일명(예: model_v6.pdb)을 캐시 이름으로 사용한다.
+    if pdb_url:
+        cache_name = os.path.basename(urllib.request.urlparse(pdb_url).path)
+        if cache_name:
+            cache = os.path.join(AF_CACHE, cache_name)
+            if os.path.isfile(cache) and os.path.getsize(cache) > 1000:
+                say(f"캐시 사용: {cache_name}")
+                with open(cache, "r", encoding="utf-8") as f:
+                    return f.read(), "cache"
+
+    # API 접속이 안 될 때도 이전에 받은 실제 구조를 오프라인에서 쓸 수 있다.
+    prefix = f"AF-{uniprot}-F1-model_v"
+    cached = [name for name in os.listdir(AF_CACHE)
+              if name.startswith(prefix) and name.endswith(".pdb")]
+    cached.sort(key=lambda name: int(name[len(prefix):-4])
+                if name[len(prefix):-4].isdigit() else -1, reverse=True)
+    for name in cached:
+        cache = os.path.join(AF_CACHE, name)
+        if os.path.isfile(cache) and os.path.getsize(cache) > 1000:
+            say(f"캐시 사용(API 오프라인): {name}")
+            with open(cache, "r", encoding="utf-8") as f:
+                return f.read(), "cache"
+
+    # 구버전 DB에서 사용하던 URL은 API 장애 시에만 호환용으로 시도한다.
+    if not pdb_url:
+        pdb_url = f"https://alphafold.ebi.ac.uk/files/AF-{uniprot}-F1-model_v4.pdb"
 
     say(f"GET {pdb_url}")
     with urllib.request.urlopen(urllib.request.Request(pdb_url, headers=hdr),
                                 timeout=timeout) as r:
         text = r.read().decode("utf-8", "replace")
+    cache_name = os.path.basename(urllib.request.urlparse(pdb_url).path)
+    if not cache_name:
+        cache_name = f"AF-{uniprot}-F1-model_v4.pdb"
+    cache = os.path.join(AF_CACHE, cache_name)
     with open(cache, "w") as f:
         f.write(text)
     say(f"200 OK · {len(text)//1024} KB 저장")
@@ -355,7 +389,7 @@ def _downsample(n_full, n_draw):
 def alphafold_predict(target, seed, n_draw=420, log=None):
     """
     실제 AlphaFold-DB 예측 구조를 받아 렌더용 이벤트로 방출.
-    성공 시 real 좌표/실측 pLDDT 사용, 실패 시 합성 구조로 폴백(데모 끊김 방지).
+    성공 시 DB 예측 좌표/pLDDT 사용, 실패 시 합성 구조로 폴백(데모 끊김 방지).
     yield: af_start / af_frame(표시용 조립 애니메이션) / af_done
     """
     r = np.random.default_rng(seed + 999)
@@ -397,7 +431,9 @@ def alphafold_predict(target, seed, n_draw=420, log=None):
     except Exception as ex:
         # 2) 폴백: 합성 구조
         source = "offline-fallback"
-        note = f"AlphaFold-DB 접속 실패({ex.__class__.__name__}) → 오프라인 대체 구조"
+        reason = f"HTTP {ex.code}" if isinstance(ex, urllib.error.HTTPError) else ex.__class__.__name__
+        note = (f"AlphaFold-DB 조회 실패({reason}) → 오프라인 대체 구조 · "
+                "포켓=중심부 휴리스틱")
         if log:
             log(note)
         n = min(n_draw, max(80, target["residues"] // 2))
@@ -413,12 +449,13 @@ def alphafold_predict(target, seed, n_draw=420, log=None):
     coords = coords - coords.mean(0)
     coords = coords / (np.abs(coords).max() + 1e-6)
 
+    afdb = target.get("afdb") if source.startswith("alphafold") else None
     yield {"type": "af_start", "protein": target["protein"],
            "protein_en": target["protein_en"], "uniprot": target["uniprot"],
-           "residues": target["residues"], "n_draw": n, "afdb": target["afdb"],
+           "residues": target["residues"], "n_draw": n, "afdb": afdb,
            "source": source, "note": note}
 
-    # 표시용 조립 애니메이션: 흩어진 점 -> 실제 구조로 수렴(연출, 데이터는 실측)
+    # 표시용 조립 애니메이션: 흩어진 점 -> 구조 좌표로 수렴(연출, 좌표 자체는 원본 유지)
     scatter = coords + r.normal(0, 0.9, coords.shape)
     FRAMES = 8
     mean_real = float(full_plddt.mean())
@@ -480,10 +517,13 @@ def run_pipeline(target_key, seed=None, pace=1.0):
     yield {"type": "stage", "id": 1, "name": "AlphaFold 단백질 구조 로드",
            "detail": f"{target['protein']} 의 실제 예측 구조를 AlphaFold-DB에서 받아옵니다"}
     yield cell("af", "① AlphaFold-DB 구조 로드",
-               "import urllib.request\n"
+               "import json, urllib.request\n"
                f"# 타깃: {target['protein']}  (UniProt {target['uniprot']})\n"
-               f"url = 'https://alphafold.ebi.ac.uk/files/AF-{target['uniprot']}-F1-model_v4.pdb'\n"
-               "pdb = urllib.request.urlopen(url).read()   # 실제 예측 구조\n"
+               f"api = 'https://alphafold.ebi.ac.uk/api/prediction/{target['uniprot']}'\n"
+               "response = urllib.request.urlopen(api).read()\n"
+               f"entry = next(row for row in json.loads(response) if row.get('uniprotAccession') == '{target['uniprot']}')\n"
+               "pdb_url = entry['pdbUrl']  # 현재 버전 API 주소\n"
+               "pdb = urllib.request.urlopen(pdb_url).read()  # 실제 예측 구조\n"
                "coords, pLDDT = parse_pdb_CA(pdb)           # Cα 좌표 + 신뢰도(B-factor)\n"
                "pocket = residues_in(coords, active_site)   # 활성부위 포켓")
     yield log("af", f">>> UniProt {target['uniprot']} · AlphaFold-DB 조회")

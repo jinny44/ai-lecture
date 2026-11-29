@@ -69,9 +69,9 @@
   <!-- ===== 탭 2: AlphaFold ===== -->
   <div class="tabpane" id="pane-alpha">
     <section class="panel" id="afPanel">
-      <h2 class="panel-title">🧬 AlphaFold 단백질 구조 (실측 구조)</h2>
-      <p class="panel-hint">표적 단백질의 3D 구조를 <b>AlphaFold-DB에서 실제로 받아와</b> 렌더링합니다. 좌표와 잔기별 신뢰도(pLDDT)는 실측값입니다. 신약이 '어디에' 결합할지 알려면 먼저 단백질 모양을 알아야 합니다. <span style="color:#8b97c4">(네트워크가 막혀 있으면 자동으로 오프라인 대체 구조로 전환됩니다.)</span></p>
-      <div class="af-empty" id="afEmpty">스크리닝을 시작하면 AlphaFold-DB 실측 구조가 여기에 실시간으로 그려집니다.</div>
+      <h2 class="panel-title">🧬 AlphaFold 단백질 구조 (DB 예측 구조)</h2>
+      <p class="panel-hint">표적 단백질의 3D 구조를 <b>AlphaFold-DB에서 실제로 받아와</b> 렌더링합니다. 좌표와 잔기별 신뢰도(pLDDT)는 AlphaFold 예측값입니다. 신약이 '어디에' 결합할지 알려면 먼저 단백질 모양을 알아야 합니다. <span style="color:#8b97c4">(네트워크가 막혀 있거나 등록된 모델이 없으면 오프라인 대체 구조로 전환됩니다.)</span></p>
+      <div class="af-empty" id="afEmpty">스크리닝을 시작하면 AlphaFold-DB 구조가 여기에 실시간으로 그려집니다.</div>
       <div class="af-body hidden" id="afBody">
         <div class="af-info" id="afInfo"></div>
         <div class="af-main">
